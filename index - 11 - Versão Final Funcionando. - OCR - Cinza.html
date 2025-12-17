@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Anonimizador LGPD - Versão Final OCR</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- PDF Libs -->
+    <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    
+    <!-- Tesseract OCR (Para ler imagens) -->
+    <script src='https://unpkg.com/tesseract.js@4.1.1/dist/tesseract.min.js'></script>
+    
+    <!-- Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+
+    <style>
+        .hidden { display: none !important; }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 4px; }
+        
+        /* Slider Customizado */
+        input[type=range] { -webkit-appearance: none; width: 100%; background: transparent; }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none; height: 16px; width: 16px; border-radius: 50%;
+            background: #2563eb; cursor: pointer; margin-top: -6px; box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%; height: 4px; cursor: pointer; background: #e2e8f0; border-radius: 2px;
+        }
+
+        #pdf-render-container {
+            box-shadow: inset 0 0 20px rgba(0,0,0,0.1);
+            background-color: #525659;
+            overflow: auto;
+            /* REMOVIDO max-height fixo para expandir */
+            flex: 1; 
+            display: flex;
+            justify-content: center;
+            padding: 40px; /* Mais espaço ao redor */
+            height: 100%;
+        }
+        canvas { 
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3), 0 8px 10px -6px rgba(0, 0, 0, 0.1); 
+            max-width: 100%;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 font-sans min-h-screen p-4 md:p-6">
+
+    <div class="max-w-[95%] mx-auto bg-white shadow-xl rounded-2xl overflow-hidden h-[90vh] flex flex-col border border-slate-200">
+        
+        <!-- Header -->
+        <header class="bg-slate-900 text-white p-4 border-b border-slate-800 flex justify-between items-center flex-shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="p-2 bg-emerald-500/10 rounded-lg">
+                    <i data-lucide="scan-face" class="text-emerald-400 w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-bold tracking-tight">Anonimizador LGPD <span class="text-emerald-400 text-xs font-normal ml-2 bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/20">DocTarja</span></h1>
+                </div>
+            </div>
+            <div class="flex gap-4 items-center">
+                 <div class="flex gap-2 text-[10px] font-mono uppercase tracking-wide">
+                    <span id="badge-1" class="px-2 py-1 rounded-md bg-slate-800 text-slate-400 border border-slate-700">1. Upload</span>
+                    <span id="badge-2" class="px-2 py-1 rounded-md bg-slate-800 text-slate-400 border border-slate-700">2. Filtros</span>
+                    <span id="badge-3" class="px-2 py-1 rounded-md bg-slate-800 text-slate-400 border border-slate-700">3. Revisão</span>
+                    <span id="badge-4" class="px-2 py-1 rounded-md bg-slate-800 text-slate-400 border border-slate-700">4. Download</span>
+                 </div>
+            </div>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-1 flex flex-col relative overflow-hidden">
+            
+            <!-- STEP 1: UPLOAD -->
+            <div id="step-upload" class="flex-1 flex flex-col items-center justify-center p-10 bg-slate-50/50">
+                <div class="border-2 border-dashed border-slate-300 rounded-2xl bg-white p-16 text-center hover:border-blue-500 hover:bg-blue-50/10 transition-all duration-300 w-full max-w-2xl shadow-sm group cursor-pointer relative">
+                    <input type="file" accept=".pdf" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10" id="pdf-input">
+                    <div class="bg-blue-50 p-6 rounded-full mb-6 inline-block group-hover:scale-110 transition-transform duration-300">
+                        <i data-lucide="file-scan" class="text-blue-600 w-12 h-12"></i>
+                    </div>
+                    <h2 class="text-2xl font-bold text-slate-800 mb-2">Carregar PDF (Texto ou Imagem)</h2>
+                    <p class="text-slate-500 max-w-sm mx-auto">Suporte a documentos digitalizados via OCR Local.</p>
+                </div>
+            </div>
+
+            <!-- STEP 2: CONFIGURATION -->
+            <div id="step-config" class="hidden flex-1 p-8 bg-slate-50/50 overflow-y-auto">
+                <div class="max-w-4xl mx-auto bg-white p-8 rounded-2xl shadow-sm border border-slate-200 my-8">
+                    <div class="flex justify-between items-center mb-6">
+                        <div>
+                            <h2 class="text-2xl font-bold text-slate-800">Filtros de Privacidade</h2>
+                            <p class="text-slate-500">O que devemos procurar?</p>
+                        </div>
+                        
+                        <!-- Toggle OCR -->
+                        <div class="flex items-center gap-3 bg-orange-50 px-4 py-2 rounded-lg border border-orange-200">
+                            <div class="flex flex-col items-end">
+                                <span class="text-sm font-bold text-orange-800">Modo Scanner (OCR)</span>
+                                <span class="text-[10px] text-orange-600">Para documentos digitalizados/imagens</span>
+                            </div>
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="ocr-toggle" class="sr-only peer">
+                                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-orange-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-500"></div>
+                            </label>
+                        </div>
+                    </div>
+                    
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8" id="categories-container">
+                        <!-- Injetado via JS -->
+                    </div>
+
+                    <div class="bg-blue-50 p-4 rounded-lg border border-blue-100 mb-6 text-sm text-blue-700 flex gap-2">
+                        <i data-lucide="info" class="w-5 h-5 flex-shrink-0"></i>
+                        <p>O Modo Scanner (OCR) permite ler texto dentro de imagens, mas torna a análise mais lenta pois processa a imagem pixel a pixel.</p>
+                    </div>
+
+                    <div class="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                        <button onclick="resetApp()" class="px-6 py-2.5 rounded-lg text-slate-600 hover:bg-slate-100 font-medium transition-colors">Cancelar</button>
+                        <button onclick="startAnalysis()" class="px-8 py-2.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-medium shadow-lg shadow-blue-600/20 flex items-center gap-2 transition-all hover:scale-[1.02]">
+                            <i data-lucide="search" class="w-5 h-5"></i>
+                            Iniciar Análise
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STEP 3: PREVIEW & REVIEW -->
+            <div id="step-preview" class="hidden flex-1 flex flex-col h-full overflow-hidden">
+                <div class="flex flex-1 overflow-hidden">
+                    
+                    <!-- Sidebar -->
+                    <div class="w-[320px] min-w-[320px] bg-white border-r border-slate-200 flex flex-col z-20 shadow-xl h-full">
+                        
+                        <!-- Tabs -->
+                        <div class="flex border-b border-slate-200 bg-slate-50 flex-shrink-0">
+                            <button onclick="switchSidebarTab('found')" id="tab-found" class="flex-1 py-3 text-sm font-semibold text-blue-600 border-b-2 border-blue-600 hover:bg-slate-100 transition-colors">
+                                Encontrados
+                            </button>
+                            <button onclick="switchSidebarTab('suggestions')" id="tab-suggestions" class="flex-1 py-3 text-sm font-semibold text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors relative">
+                                Sugestões
+                                <span id="suggestion-badge" class="absolute top-2 right-2 min-w-[1.25rem] h-5 px-1.5 bg-red-500 rounded-full hidden text-[10px] font-bold text-white flex items-center justify-center ring-2 ring-white">0</span>
+                            </button>
+                        </div>
+
+                        <!-- TAB: ENCONTRADOS -->
+                        <div id="view-found" class="flex-1 flex flex-col overflow-hidden">
+                            <div class="p-3 bg-blue-50/50 border-b border-blue-100 flex-shrink-0">
+                                <p class="text-xs text-blue-800 font-medium flex items-center gap-2">
+                                    <i data-lucide="info" class="w-4 h-4"></i>
+                                    Itens para anonimização.
+                                </p>
+                            </div>
+                            <div class="flex-1 overflow-y-auto custom-scroll p-2" id="matches-list">
+                                <!-- Lista de itens -->
+                            </div>
+                        </div>
+
+                        <!-- TAB: SUGESTÕES -->
+                        <div id="view-suggestions" class="hidden flex-1 flex flex-col overflow-hidden bg-slate-50/50">
+                            
+                            <!-- Controle de Probabilidade (Slider) -->
+                            <div class="p-4 bg-white border-b border-slate-200 shadow-sm flex-shrink-0">
+                                <div class="flex justify-between items-center mb-2">
+                                    <label class="text-xs font-bold text-slate-700 uppercase tracking-wide">Sensibilidade IA</label>
+                                    <span id="threshold-display" class="text-xs font-mono bg-slate-100 px-2 py-1 rounded text-slate-600">70%</span>
+                                </div>
+                                <input type="range" id="confidence-slider" min="30" max="95" value="70" step="5" class="w-full h-2 bg-slate-200 rounded-lg appearance-none cursor-pointer">
+                            </div>
+
+                            <div class="p-2 bg-yellow-50 border-b border-yellow-100 flex-shrink-0">
+                                <p class="text-xs text-yellow-800 flex items-center gap-2">
+                                    <i data-lucide="lightbulb" class="w-4 h-4 text-yellow-600"></i>
+                                    Clique em <strong>+</strong> para adicionar.
+                                </p>
+                            </div>
+
+                            <div class="flex-1 overflow-y-auto custom-scroll p-2 space-y-2" id="suggestions-list">
+                                <!-- Lista de sugestões -->
+                            </div>
+                        </div>
+
+                        <!-- Manual Add -->
+                        <div class="p-3 border-t border-slate-200 bg-white z-20 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] flex-shrink-0">
+                            <div class="flex gap-2">
+                                <input type="text" id="manual-term" placeholder="Adicionar Nome, CPF..." class="flex-1 text-sm p-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-500">
+                                <button onclick="addManualTerm()" class="bg-slate-800 text-white px-3 py-2 rounded-lg hover:bg-slate-900 transition-colors shadow-md">
+                                    <i data-lucide="plus" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Footer Actions -->
+                        <div class="p-4 bg-slate-50 border-t border-slate-200 flex-shrink-0">
+                            <button onclick="applyAnonymization()" class="w-full py-3 rounded-xl bg-red-600 text-white hover:bg-red-700 font-bold shadow-lg shadow-red-200 flex items-center justify-center gap-2 transition-transform active:scale-[0.98]">
+                                <i data-lucide="eraser" class="w-5 h-5"></i>
+                                Aplicar e Salvar
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Main Viewer -->
+                    <div class="flex-1 flex flex-col bg-slate-100 relative h-full overflow-hidden">
+                        <div class="h-12 bg-white border-b border-slate-200 flex items-center justify-between px-4 shadow-sm z-10 flex-shrink-0">
+                            <div class="flex items-center gap-2 bg-slate-100 p-1 rounded-lg">
+                                <button onclick="changePage(-1)" class="p-1.5 hover:bg-white rounded-md disabled:opacity-30 transition-colors shadow-sm"><i data-lucide="chevron-left" class="w-4 h-4 text-slate-600"></i></button>
+                                <span class="text-xs font-medium text-slate-600 px-2 min-w-[60px] text-center">Pág <span id="current-page-num">1</span> / <span id="total-pages-num">--</span></span>
+                                <button onclick="changePage(1)" class="p-1.5 hover:bg-white rounded-md disabled:opacity-30 transition-colors shadow-sm"><i data-lucide="chevron-right" class="w-4 h-4 text-slate-600"></i></button>
+                            </div>
+                            <div class="text-xs font-medium text-slate-500 flex items-center gap-4">
+                                <span class="flex items-center gap-1.5"><div class="w-3 h-3 bg-yellow-300 border border-yellow-500 rounded-sm opacity-80"></div> Ocultar</span>
+                            </div>
+                        </div>
+
+                        <div id="pdf-render-container" class="flex-1 relative bg-slate-600 w-full h-full">
+                            <div class="relative my-4 shadow-2xl inline-block">
+                                <canvas id="the-canvas"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- STEP 4: FINISHED -->
+            <div id="step-finished" class="hidden flex-1 flex flex-col items-center justify-center text-center p-10">
+                <div class="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mb-6 text-green-600 animate-bounce shadow-lg shadow-green-100">
+                    <i data-lucide="check-circle-2" class="w-12 h-12"></i>
+                </div>
+                <h2 class="text-3xl font-bold text-slate-800 mb-2">Processo Concluído!</h2>
+                <p class="text-slate-500 max-w-md mb-8">Marca d'água aplicada e dados removidos.</p>
+                <button id="download-btn" class="px-8 py-3 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 font-bold shadow-xl shadow-emerald-200 flex items-center gap-3 text-lg transition-transform hover:scale-105">
+                    <i data-lucide="download" class="w-6 h-6"></i>
+                    Baixar PDF Seguro
+                </button>
+                <button onclick="resetApp()" class="mt-6 text-slate-400 hover:text-slate-600 text-sm underline block w-full">Novo Arquivo</button>
+            </div>
+
+            <!-- Loader -->
+            <div id="loading-overlay" class="hidden absolute inset-0 bg-white/95 backdrop-blur-sm z-50 flex flex-col items-center justify-center">
+                <div class="w-16 h-16 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin"></div>
+                <h3 class="text-xl font-bold text-slate-800 mt-6" id="loading-text">Iniciando Análise...</h3>
+                <p class="text-slate-500 text-sm mt-2" id="loading-subtext">Isso pode levar alguns instantes.</p>
+                <div id="ocr-progress" class="w-64 h-2 bg-gray-200 rounded-full mt-4 hidden overflow-hidden">
+                    <div id="ocr-bar" class="h-full bg-orange-500 transition-all duration-300" style="width: 0%"></div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // --- CONFIG ---
+        const appCategories = {
+            race: { id: 'race', type: 'keyword', label: "Origem Racial", active: true, icon: "users", terms: ["negro", "pardo", "indígena", "preto", "asiático", "etnia", "raça"] },
+            religion: { id: 'religion', type: 'keyword', label: "Religião", active: true, icon: "church", terms: ["igreja", "templo", "fé", "católico", "evangélico", "espírita", "umbanda", "batismo", "padre", "pastor"] },
+            politics: { id: 'politics', type: 'keyword', label: "Política", active: true, icon: "flag", terms: ["partido", "eleição", "voto", "militante", "sindicato", "comunista", "conservador", "socialista"] },
+            health: { id: 'health', type: 'keyword', label: "Saúde/CID", active: true, icon: "activity", terms: ["doença", "diagnóstico", "tratamento", "paciente", "exame", "laudo", "cid", "hiv", "câncer"] },
+            cpf: { id: 'cpf', type: 'pii_smart', label: "CPF", active: true, icon: "credit-card" },
+            email: { id: 'email', type: 'pii_smart', label: "E-mail", active: true, icon: "mail" },
+            phone: { id: 'phone', type: 'pii_smart', label: "Telefone", active: true, icon: "phone" },
+            rg: { id: 'rg', type: 'pii_smart', label: "RG", active: true, icon: "file-text" },
+            name: { id: 'name', type: 'pii_smart', label: "Nomes (IA)", active: true, icon: "user-check" }
+        };
+
+        const PII_CONFIG = {
+            minNameTokens: 2, contextWindow: 60,
+            stopwords: ["MINISTERIO", "SECRETARIA", "PREFEITURA", "GOVERNO", "TRIBUNAL", "JUSTICA", "DEPARTAMENTO", "INSTITUTO", "UNIVERSIDADE", "HOSPITAL", "CLINICA", "BANCO", "AGENCIA", "COMPANHIA", "EMPRESA", "SOCIEDADE", "LTDA", "EIRELI", "ME", "EPP", "S/A", "SA", "CNPJ", "CPF", "CONTRATO", "TERMO", "ANEXO", "PROCESSO", "PROTOCOLO"],
+            nameCueWords: ["nome", "nome completo", "assinatura", "assinado por", "titular", "responsável", "cliente", "portador", "declarante"],
+            cpfCueWords: ["cpf", "cadastro de pessoa física"],
+            phoneCueWords: ["telefone", "celular", "contato", "whatsapp", "fone"],
+            rgCueWords: ["rg", "registro geral", "identidade"]
+        };
+
+        let nameConfidenceThreshold = 0.70; 
+        let useOCR = false;
+
+        // --- APP STATE ---
+        let currentFile = null; let fileArrayBuffer = null; let pdfDocProxy = null;
+        let analysisResults = []; let allRawSuggestions = []; let disabledSignatures = new Set();
+        let currentPage = 1; let totalPages = 0; let manualTerms = [];
+        let ocrCache = {}; // Cache global para OCR
+
+        // --- OCR LOGIC (COM PRÉ-PROCESSAMENTO) ---
+        async function runOCR(page, scale = 2.0) {
+            const viewport = page.getViewport({ scale: scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            const ctx = canvas.getContext('2d');
+            
+            // Render PDF to Canvas
+            await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+            
+            // --- PRÉ-PROCESSAMENTO (LIMPEZA DE IMAGEM) ---
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imageData.data;
+            // Threshold para binarização (180 é bom para documentos escuros/sujos)
+            const threshold = 180; 
+
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i];
+                const g = data[i + 1];
+                const b = data[i + 2];
+                // Escala de cinza (Luminância: 0.21 R + 0.72 G + 0.07 B)
+                const gray = (0.2126 * r + 0.7152 * g + 0.0722 * b);
+                // Binarização: Se for claro, vira branco total; se escuro, vira preto total
+                const val = gray > threshold ? 255 : 0;
+                
+                data[i] = val;     // R
+                data[i + 1] = val; // G
+                data[i + 2] = val; // B
+                // Alpha (data[i+3]) não mudamos
+            }
+            ctx.putImageData(imageData, 0, 0);
+            // ----------------------------------------------
+            
+            // Run Tesseract na imagem limpa
+            const result = await Tesseract.recognize(canvas, 'por'); 
+            
+            const words = result.data.words;
+            const pdfHeightPoints = page.getViewport({scale: 1}).height; 
+            
+            return words.map(w => {
+                const x = w.bbox.x0 / scale;
+                const width = (w.bbox.x1 - w.bbox.x0) / scale;
+                const height = (w.bbox.y1 - w.bbox.y0) / scale;
+                const y = pdfHeightPoints - (w.bbox.y1 / scale);
+                
+                return {
+                    text: w.text,
+                    confidence: w.confidence, 
+                    bbox: { x, y, width, height }
+                };
+            });
+        }
+
+        // --- DETECTION ---
+        function detectSmartPII(text) {
+            const findings = [];
+            if(appCategories.cpf.active) findings.push(...findCPF(text));
+            if(appCategories.phone.active) findings.push(...findPhones(text));
+            if(appCategories.rg.active) findings.push(...findRG(text));
+            if(appCategories.email.active) findings.push(...findEmails(text));
+            if(appCategories.name.active) findings.push(...findNames(text, 0.4)); 
+            return findings;
+        }
+
+        function findNames(text, minScore) {
+            const out = [];
+            const cues = PII_CONFIG.nameCueWords;
+            for (const cue of cues) {
+                const re = new RegExp(`\\b${escapeRegExp(cue)}\\b\\s*[:\\-]?\\s*`, "gi");
+                for (const m of matchAll(text, re)) {
+                    const snippet = text.slice(m.end, m.end + 100);
+                    const cand = extractNameChunk(snippet);
+                    if (cand) {
+                        const score = scorePersonName(text, cand.value, m.end + cand.start);
+                        if (score >= minScore) out.push({ type: "NOME", value: cand.value, confidence: score, category: 'name' });
+                    }
+                }
+            }
+            const capRe = /\b([A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ][a-záâãàéêíóôõúüç]+(?:\s+(?:de|da|do|dos|das|e)\s+)?[A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ][a-záâãàéêíóôõúüç]+(?:\s+[A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ][a-záâãàéêíóôõúüç]+){0,3})\b/g;
+            for (const m of matchAll(text, capRe)) {
+                const score = scorePersonName(text, m.value, m.start);
+                if (score >= minScore) out.push({ type: "NOME", value: m.value, confidence: score, category: 'name' });
+            }
+            const upperRe = /\b([A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ]{3,}(?:\s+(?:DE|DA|DO|DOS|DAS|E)\s+)?[A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ]{3,}(?:\s+[A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ]{3,}){0,3})\b/g;
+            for (const m of matchAll(text, upperRe)) {
+                const score = scorePersonName(text, m.value, m.start);
+                if (score >= minScore) out.push({ type: "NOME (CAIXA ALTA)", value: m.value, confidence: score, category: 'name' });
+            }
+            return out;
+        }
+
+        // --- HELPERS ---
+        function extractNameChunk(snippet) {
+            const cut = snippet.split(/\n|,|;|\t|\||\./)[0] || "";
+            const s = cut.trim();
+            const tokens = s.split(/\s+/);
+            if (tokens.length < PII_CONFIG.minNameTokens) return null;
+            const cleanTokens = tokens.filter(t => /^[A-ZÁÂÃÀÉÊÍÓÔÕÚÜÇ]/.test(t) || ["de","da","do","dos","das","e"].includes(t.toLowerCase()));
+            if (cleanTokens.length < 2) return null;
+            return { value: cleanTokens.join(" "), start: snippet.indexOf(cleanTokens[0]) };
+        }
+        function scorePersonName(text, name, pos) {
+            let score = 0.5; const upper = name.toUpperCase();
+            for (const sw of PII_CONFIG.stopwords) { 
+                const regexSW = new RegExp(`\\b${sw}\\b`, 'i');
+                if (regexSW.test(upper)) score -= 0.5; 
+            }
+            const tokens = name.split(/\s+/);
+            if (tokens.length >= 2 && tokens.length <= 4) score += 0.3;
+            if (tokens.length >= 5) score += 0.1;
+            score += cueBoost(text, pos, pos + name.length, PII_CONFIG.nameCueWords, 0.4);
+            return Math.min(1, Math.max(0, score));
+        }
+        function cueBoost(text, start, end, cues, boost) {
+            const w = PII_CONFIG.contextWindow;
+            const ctx = text.slice(Math.max(0, start - w), Math.min(text.length, end + w)).toLowerCase();
+            for (const c of cues) { if (ctx.includes(c.toLowerCase())) return boost; }
+            return 0;
+        }
+        function findCPF(text) {
+            const out = []; for (const m of matchAll(text, /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g)) {
+                if (isValidCPF(m.value)) out.push({ type: "CPF", value: m.value, confidence: 0.99, category: 'cpf' });
+            } return out;
+        }
+        function findPhones(text) {
+            const out = []; for (const m of matchAll(text, /\b(?:\+?55\s*)?(?:\(?\d{2}\)?\s*)?(?:9?\d{4})-?\d{4}\b/g)) {
+               if (m.value.replace(/\D/g, "").length >= 10) out.push({ type: "TELEFONE", value: m.value, confidence: 0.85, category: 'phone' });
+            } return out;
+        }
+        function findRG(text) {
+            const out = []; for (const m of matchAll(text, /\b\d{1,2}\.?\d{3}\.?\d{3}-?[0-9Xx]\b/g)) {
+               out.push({ type: "RG", value: m.value, confidence: 0.75, category: 'rg' });
+            } return out;
+        }
+        function findEmails(text) {
+            const out = []; for (const m of matchAll(text, /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi)) {
+               out.push({ type: "EMAIL", value: m.value, confidence: 0.95, category: 'email' });
+            } return out;
+        }
+        function isValidCPF(cpf) {
+            const d = cpf.replace(/\D/g, ""); if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+            let s = 0, r; for (let i = 1; i <= 9; i++) s += parseInt(d.substring(i-1, i)) * (11 - i);
+            r = (s * 10) % 11; if (r == 10 || r == 11) r = 0; if (r != parseInt(d.substring(9, 10))) return false;
+            s = 0; for (let i = 1; i <= 10; i++) s += parseInt(d.substring(i-1, i)) * (12 - i);
+            r = (s * 10) % 11; if (r == 10 || r == 11) r = 0; if (r != parseInt(d.substring(10, 11))) return false; return true;
+        }
+        function matchAll(text, re) {
+            const out = []; re.lastIndex = 0; let m;
+            while ((m = re.exec(text)) !== null) { out.push({ value: m[0], start: m.index, end: m.index + m[0].length }); if (re.lastIndex === m.index) re.lastIndex++; } return out;
+        }
+        function escapeRegExp(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+        function removeAccents(str) { return str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+
+        // --- APP FLOW ---
+        document.getElementById('confidence-slider').addEventListener('input', (e) => {
+            nameConfidenceThreshold = e.target.value / 100;
+            document.getElementById('threshold-display').innerText = `${e.target.value}%`;
+            updateSidebarSuggestions();
+        });
+
+        function showScreen(id) { ['step-upload', 'step-config', 'step-preview', 'step-finished'].forEach(s => document.getElementById(s).classList.add('hidden')); document.getElementById(id).classList.remove('hidden'); }
+        function updateStepBadge(step) { /* (Mantido simples por espaço) */ }
+        function switchSidebarTab(tab) {
+            ['view-found', 'view-suggestions'].forEach(v => document.getElementById(v).classList.add('hidden'));
+            ['tab-found', 'tab-suggestions'].forEach(t => { document.getElementById(t).classList.remove('text-blue-600', 'border-b-2', 'border-blue-600'); document.getElementById(t).classList.add('text-slate-500'); });
+            document.getElementById(`view-${tab}`).classList.remove('hidden');
+            document.getElementById(`tab-${tab}`).classList.add('text-blue-600', 'border-b-2', 'border-blue-600');
+        }
+
+        document.getElementById("pdf-input").addEventListener("change", function(e) {
+            if (this.files.length > 0) {
+                currentFile = this.files[0];
+                const reader = new FileReader();
+                reader.onload = (evt) => { fileArrayBuffer = evt.target.result; renderCategories(); showScreen('step-config'); };
+                reader.readAsArrayBuffer(currentFile);
+            }
+        });
+
+        function renderCategories() {
+            const container = document.getElementById('categories-container'); container.innerHTML = '';
+            Object.values(appCategories).forEach(cat => {
+                const div = document.createElement('div');
+                div.className = `p-4 border rounded-xl cursor-pointer flex items-center gap-4 transition-all ${cat.active ? 'bg-blue-50 border-blue-500 shadow-sm' : 'bg-white border-slate-200'}`;
+                div.onclick = () => { cat.active = !cat.active; renderCategories(); };
+                div.innerHTML = `<div class="p-2.5 rounded-lg ${cat.active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-400'}"><i data-lucide="${cat.icon}"></i></div><div class="flex-1"><span class="font-bold text-sm block ${cat.active ? 'text-blue-900' : 'text-slate-600'}">${cat.label}</span></div>${cat.active ? '<i data-lucide="check-circle-2" class="text-blue-600"></i>' : '<div class="w-5 h-5 rounded-full border-2 border-slate-300"></div>'}`;
+                container.appendChild(div);
+            });
+            lucide.createIcons();
+        }
+
+        async function startAnalysis() {
+            useOCR = document.getElementById('ocr-toggle').checked;
+            showScreen('step-preview');
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            if(useOCR) {
+                document.getElementById('loading-text').innerText = "Rodando OCR (Isso pode demorar)...";
+                document.getElementById('ocr-progress').classList.remove('hidden');
+            }
+
+            try {
+                const loadingTask = pdfjsLib.getDocument(fileArrayBuffer.slice(0));
+                pdfDocProxy = await loadingTask.promise;
+                totalPages = pdfDocProxy.numPages;
+                document.getElementById('total-pages-num').innerText = totalPages;
+
+                analysisResults = []; allRawSuggestions = []; ocrCache = {};
+                
+                const keywordTerms = [];
+                Object.values(appCategories).forEach(cat => {
+                    if (cat.active && cat.type === 'keyword' && cat.terms) cat.terms.forEach(t => keywordTerms.push(removeAccents(t)));
+                });
+
+                for (let i = 1; i <= totalPages; i++) {
+                    const page = await pdfDocProxy.getPage(i);
+                    const textContent = await page.getTextContent();
+                    
+                    // 1. TEXTO NORMAL
+                    let pageText = textContent.items.map(it => it.str).join(" ");
+                    
+                    // 2. OCR (Se ativado)
+                    let ocrWords = [];
+                    if (useOCR) {
+                        document.getElementById('ocr-bar').style.width = `${(i/totalPages)*100}%`;
+                        ocrWords = await runOCR(page);
+                        ocrCache[i] = ocrWords; // Cachear para uso futuro
+                        const ocrFullText = ocrWords.map(w => w.text).join(" ");
+                        pageText += " " + ocrFullText; 
+                    }
+
+                    // Detecção IA
+                    const smartFindings = detectSmartPII(pageText);
+                    
+                    smartFindings.forEach(f => {
+                        if (f.category === 'name') {
+                            if (!allRawSuggestions.some(s => s.value === f.value)) allRawSuggestions.push(f);
+                        } else {
+                            keywordTerms.push(removeAccents(f.value));
+                        }
+                    });
+
+                    // SCAN VISUAL INICIAL
+                    const allSearchTerms = [...keywordTerms, ...manualTerms.map(t => removeAccents(t))];
+                    scanTextLayer(i, textContent.items, allSearchTerms);
+                    if(useOCR && ocrCache[i]) scanOCRLayer(i, ocrCache[i], allSearchTerms);
+                }
+
+                allRawSuggestions = allRawSuggestions.filter(s => {
+                    const cleanVal = removeAccents(s.value);
+                    return !manualTerms.some(mt => removeAccents(mt).includes(cleanVal));
+                });
+
+                renderPagePreview(1);
+                updateSidebarFound();
+                updateSidebarSuggestions();
+
+            } catch (err) {
+                console.error(err); alert("Erro: " + err.message);
+                showScreen('step-config');
+            } finally {
+                document.getElementById('loading-overlay').classList.add('hidden');
+            }
+        }
+
+        // Separei a função de scan para ser usada individualmente
+        function scanTextLayer(pageNum, items, searchTerms) {
+            const uniqueTerms = [...new Set(searchTerms)].filter(t => t.length > 2);
+            items.forEach(item => {
+                const str = item.str;
+                const cleanStr = removeAccents(str);
+                if (uniqueTerms.some(term => cleanStr.includes(term))) {
+                    const signature = `${pageNum}-txt-${item.str}-${item.transform[4]}`;
+                    if (!analysisResults.some(r => r.signature === signature)) {
+                        analysisResults.push({ page: pageNum, text: item.str, transform: item.transform, width: item.width, height: item.height || 12, active: !disabledSignatures.has(signature), signature: signature, type: 'text' });
+                    }
+                }
+            });
+        }
+
+        function scanOCRLayer(pageNum, words, searchTerms) {
+            const uniqueTerms = [...new Set(searchTerms)].filter(t => t.length > 2);
+            words.forEach(w => {
+                const cleanStr = removeAccents(w.text);
+                if (uniqueTerms.some(term => cleanStr.includes(term))) {
+                    const signature = `${pageNum}-ocr-${w.text}-${w.bbox.x}`;
+                    if (!analysisResults.some(r => r.signature === signature)) {
+                        analysisResults.push({ 
+                            page: pageNum, 
+                            text: w.text + " (OCR)", 
+                            transform: [1, 0, 0, 1, w.bbox.x, w.bbox.y],
+                            width: w.bbox.width, 
+                            height: w.bbox.height, 
+                            active: !disabledSignatures.has(signature), 
+                            signature: signature,
+                            type: 'ocr'
+                        });
+                    }
+                }
+            });
+        }
+
+        // --- UI Updates ---
+        function updateSidebarFound() {
+            const list = document.getElementById('matches-list');
+            if (analysisResults.length === 0) { list.innerHTML = `<div class="p-8 text-center text-slate-400 text-sm">Nada encontrado.</div>`; return; }
+            let html = `<div class="text-[10px] font-bold text-slate-400 mb-2 uppercase tracking-wider px-2">${analysisResults.length} Itens</div>`;
+            const byPage = {}; analysisResults.forEach(r => { if(!byPage[r.page]) byPage[r.page] = []; byPage[r.page].push(r); });
+            Object.keys(byPage).forEach(p => {
+                html += `<div class="mb-3 bg-white border border-slate-100 rounded-lg shadow-sm"><div class="text-xs bg-slate-50 p-2 font-bold text-slate-600 border-b">Página ${p}</div>`;
+                byPage[p].forEach(m => {
+                    const isChecked = m.active ? 'checked' : '';
+                    const isOCR = m.type === 'ocr' ? '<span class="text-[9px] bg-orange-100 text-orange-600 px-1 rounded ml-1">IMG</span>' : '';
+                    html += `<div class="flex items-start gap-3 text-sm p-3 border-b hover:bg-slate-50 ${m.active?'':'opacity-50'}"><input type="checkbox" ${isChecked} onchange="toggleMatch('${m.signature}')" class="mt-1"><div class="truncate flex-1 text-xs pt-0.5" title="${m.text}">${m.text} ${isOCR}</div></div>`;
+                });
+                html += `</div>`;
+            });
+            list.innerHTML = html;
+        }
+
+        function updateSidebarSuggestions() {
+            const list = document.getElementById('suggestions-list');
+            const badge = document.getElementById('suggestion-badge');
+            const filtered = allRawSuggestions.filter(s => s.confidence >= nameConfidenceThreshold);
+            
+            if (filtered.length === 0) { list.innerHTML = `<div class="p-8 text-center text-slate-400 text-sm">Sem sugestões.</div>`; badge.classList.add('hidden'); return; }
+            badge.classList.remove('hidden'); badge.innerText = filtered.length;
+            
+            let html = ``; filtered.sort((a,b) => b.confidence - a.confidence);
+            filtered.forEach(s => {
+                const percent = Math.round(s.confidence * 100);
+                html += `<div class="flex items-center justify-between bg-white border p-2.5 rounded-lg hover:border-blue-300 group"><div class="flex-1 overflow-hidden mr-2"><div class="text-sm font-semibold truncate" title="${s.value}">${s.value}</div><div class="text-[10px] text-slate-400 mt-1">${percent}% Prob.</div></div><button onclick="acceptSuggestion('${s.value.replace(/'/g, "\\'")}')" class="text-slate-400 hover:text-white hover:bg-blue-600 p-2 rounded-lg"><i data-lucide="plus" class="w-4 h-4"></i></button></div>`;
+            });
+            list.innerHTML = html; lucide.createIcons();
+        }
+
+        function toggleMatch(sig) {
+            const m = analysisResults.find(x => x.signature === sig);
+            if(m) { m.active = !m.active; if(!m.active) disabledSignatures.add(sig); else disabledSignatures.delete(sig); renderPagePreview(currentPage); updateSidebarFound(); }
+        }
+
+        async function addManualTerm(stay = false) {
+            const input = document.getElementById('manual-term'); 
+            const term = removeAccents(input.value.trim());
+            if (term.length < 2) return; 
+            
+            manualTerms.push(term); 
+            input.value = '';
+            
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            document.getElementById('loading-text').innerText = "Verificando termo..."; // Feedback visual rápido
+            
+            // Usar setTimeout para renderizar o loading antes de travar a thread
+            setTimeout(async () => {
+                try {
+                    const allSearchTerms = [term]; 
+                    
+                    for (let i = 1; i <= totalPages; i++) {
+                        // 1. Scan Text Layer (Rápido)
+                        const page = await pdfDocProxy.getPage(i);
+                        const textContent = await page.getTextContent();
+                        scanTextLayer(i, textContent.items, allSearchTerms);
+                        
+                        // 2. Scan OCR Cache (Agora verifica OCR também!)
+                        if(useOCR && ocrCache[i]) {
+                            scanOCRLayer(i, ocrCache[i], allSearchTerms);
+                        }
+                    }
+                    
+                    allRawSuggestions = allRawSuggestions.filter(s => !removeAccents(s.value).includes(term));
+                    
+                    updateSidebarFound(); 
+                    updateSidebarSuggestions(); 
+                    renderPagePreview(currentPage);
+                    
+                    if(!stay) switchSidebarTab('found');
+                } catch (e) {
+                    console.error("Erro ao adicionar termo:", e);
+                    alert("Erro ao buscar termo.");
+                } finally {
+                    document.getElementById('loading-overlay').classList.add('hidden');
+                }
+            }, 50);
+        }
+        
+        function acceptSuggestion(val) { document.getElementById('manual-term').value = val; addManualTerm(true); }
+
+        async function renderPagePreview(num) {
+            currentPage = num; document.getElementById('current-page-num').innerText = num;
+            const page = await pdfDocProxy.getPage(num); const scale = 1.5; const viewport = page.getViewport({ scale: scale });
+            const canvas = document.getElementById('the-canvas'); const context = canvas.getContext('2d');
+            canvas.height = viewport.height; canvas.width = viewport.width;
+            await page.render({ canvasContext: context, viewport: viewport }).promise;
+
+            const matches = analysisResults.filter(r => r.page === num && r.active);
+            context.fillStyle = "rgba(255, 235, 59, 0.5)"; context.strokeStyle = "rgba(255, 193, 7, 0.8)"; context.lineWidth = 2;
+            
+            matches.forEach(m => {
+                // Se for OCR, bbox já está ajustado para PDF points, mas precisamos converter para Viewport atual
+                // m.transform[4] é X, [5] é Y (bottom-left)
+                const pdfRect = [m.transform[4], m.transform[5], m.transform[4] + m.width, m.transform[5] + (m.height||10)];
+                const rect = viewport.convertToViewportRectangle(pdfRect);
+                const rX = Math.min(rect[0], rect[2]); const rY = Math.min(rect[1], rect[3]);
+                const rW = Math.abs(rect[2] - rect[0]); const rH = Math.abs(rect[3] - rect[1]);
+                context.fillRect(rX, rY, rW, rH); context.strokeRect(rX, rY, rW, rH);
+            });
+        }
+        function changePage(d) { const n = currentPage + d; if (n >= 1 && n <= totalPages) renderPagePreview(n); }
+
+        async function applyAnonymization() {
+            const toRedact = analysisResults.filter(r => r.active);
+            if (toRedact.length === 0) return alert("Nada selecionado.");
+            if (!confirm(`Anonimizar ${toRedact.length} itens?`)) return;
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            try {
+                const { PDFDocument, rgb, degrees, StandardFonts } = PDFLib; 
+                const pdfDoc = await PDFDocument.load(fileArrayBuffer); 
+                const pages = pdfDoc.getPages();
+                
+                // Embed da fonte para a marca d'água
+                const helveticaFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+                const watermarkText = 'DocTarja - LGPD';
+                const fontSize = 60;
+                const textWidth = helveticaFont.widthOfTextAtSize(watermarkText, fontSize);
+                const textHeight = helveticaFont.heightAtSize(fontSize);
+
+                // Aplica redação (tarjas pretas)
+                toRedact.forEach(m => {
+                    const page = pages[m.page - 1];
+                    page.drawRectangle({ x: m.transform[4], y: m.transform[5], width: m.width + 2, height: (m.height || 10) + 2, color: rgb(0, 0, 0) });
+                });
+
+                // Aplica Marca D'água em TODAS as páginas
+                pages.forEach(page => {
+                    const { width, height } = page.getSize();
+                    page.drawText(watermarkText, {
+                        x: width / 2 - textWidth / 3, // Ajuste manual para centralizar com rotação
+                        y: height / 2 - textHeight / 2,
+                        size: fontSize,
+                        font: helveticaFont,
+                        color: rgb(0.75, 0.75, 0.75), // Cinza claro
+                        opacity: 0.25, // Transparente
+                        rotate: degrees(45), // Diagonal
+                    });
+                });
+
+                const pdfBytes = await pdfDoc.save(); const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+                const url = URL.createObjectURL(blob);
+                const btn = document.getElementById('download-btn');
+                btn.onclick = () => { const a = document.createElement('a'); a.href = url; a.download = `ANONIMIZADO_${currentFile.name}`; a.click(); };
+                showScreen('step-finished'); updateStepBadge(4);
+            } catch (e) { alert("Erro: " + e.message); } finally { document.getElementById('loading-overlay').classList.add('hidden'); }
+        }
+        function resetApp() { location.reload(); }
+    </script>
+</body>
+</html>
